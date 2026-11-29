@@ -11,6 +11,9 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -21,6 +24,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,10 +37,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +64,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +113,22 @@ fun EditScreen(vm: MainViewModel, editingId: String?) {
     var imageMime by remember(editingId) { mutableStateOf<String?>(null) }
     var imageName by remember(editingId) { mutableStateOf<String?>(null) }
     var imageUri by remember(editingId) { mutableStateOf<Uri?>(null) }
+
+    var locationFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val locationOptions = remember(vm.locations) {
+        vm.locations
+            .map { loc -> LocationOption(loc.id, vm.pathOf(loc.id).ifBlank { loc.name }) }
+            .sortedBy { it.path }
+    }
+    val locationSuggestions = remember(locationText, locationOptions, locationFocused) {
+        if (!locationFocused) emptyList()
+        else {
+            val kw = locationText.trim()
+            if (kw.isEmpty()) locationOptions.take(8)
+            else locationOptions.filter { it.path.contains(kw, ignoreCase = true) }.take(8)
+        }
+    }
 
     var showLocationPicker by remember { mutableStateOf(false) }
     var showScan by remember { mutableStateOf(false) }
@@ -187,6 +221,37 @@ fun EditScreen(vm: MainViewModel, editingId: String?) {
 
     val loadingItem = editingId != null && item == null
 
+    val previewModel: Any? =
+        imageUri ?: item?.imageFile?.takeIf { it.isNotBlank() }?.let { vm.uploadUrl(it) }
+
+    var showImageSource by remember { mutableStateOf(false) }
+
+    val clearImage: () -> Unit = {
+        imageBytes = null
+        imageUri = null
+        imageMime = null
+        imageName = null
+    }
+
+    val doSave: () -> Unit = {
+        vm.saveItem(
+            editingId = editingId,
+            form = ItemForm(
+                name = name.trim(),
+                description = description.trim(),
+                locationId = locationId,
+                locationName = locationText.trim(),
+                barcode = barcode.trim(),
+                tags = tags.trim(),
+                quantity = quantity
+            ),
+            image = imageBytes,
+            mime = imageMime,
+            fileName = imageName,
+            onDone = {}
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -199,6 +264,29 @@ fun EditScreen(vm: MainViewModel, editingId: String?) {
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
+        },
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Button(
+                        onClick = doSave,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(26.dp)
+                    ) {
+                        Text(
+                            if (editingId == null) "保存物品" else "保存修改",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
         }
     ) { padding ->
         if (loadingItem) {
@@ -215,6 +303,16 @@ fun EditScreen(vm: MainViewModel, editingId: String?) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            PhotoHeader(
+                model = previewModel,
+                onPick = { showImageSource = true },
+                onClear = clearImage
+            )
+            VSpace(18)
+
+            SectionLabel("基本信息")
+            VSpace(8)
+
             FieldLabel("物品名称 *")
             OutlinedTextField(
                 value = name,
@@ -223,9 +321,12 @@ fun EditScreen(vm: MainViewModel, editingId: String?) {
                 placeholder = { Text("如：客厅路由器") },
                 modifier = Modifier.fillMaxWidth()
             )
-            VSpace(12)
+            VSpace(18)
 
-            FieldLabel("所在位置 *")
+            SectionLabel("存放位置")
+            VSpace(8)
+
+            FieldLabel("位置 *")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = locationText,
@@ -234,10 +335,82 @@ fun EditScreen(vm: MainViewModel, editingId: String?) {
                         locationId = "" // 手输按路径/名称提交，交给后端解析或自动建位置
                     },
                     singleLine = true,
-                    placeholder = { Text("选择已有位置，或输入新路径（如 主卧 / 衣柜）") },
-                    modifier = Modifier.weight(1f)
+                    placeholder = { Text("输入筛选已有位置，或新路径（如 主卧 / 衣柜）") },
+                    trailingIcon = {
+                        if (locationText.isNotEmpty()) {
+                            IconButton(onClick = {
+                                locationText = ""
+                                locationId = ""
+                            }) {
+                                Icon(Icons.Default.Close, contentDescription = "清除")
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .onFocusChanged { locationFocused = it.isFocused }
                 )
-                TextButton(onClick = { showLocationPicker = true }) { Text("选择") }
+                IconButton(onClick = { showLocationPicker = true }) {
+                    Icon(Icons.Default.Place, contentDescription = "浏览位置树")
+                }
+            }
+            if (locationFocused) {
+                if (locationSuggestions.isEmpty()) {
+                    Text(
+                        if (locationText.isBlank())
+                            "还没有已登记的位置，直接输入路径（如 主卧 / 衣柜）即可自动创建"
+                        else "没有匹配的位置，保存时将按此路径新建",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp,
+                        shadowElevation = 3.dp,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    ) {
+                        Column {
+                            locationSuggestions.forEachIndexed { index, option ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            locationText = option.path
+                                            locationId = option.id
+                                            locationFocused = false
+                                            focusManager.clearFocus()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Place,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    HSpace(10)
+                                    Text(
+                                        option.path,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (option.id == locationId) {
+                                        Text("已选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                if (index < locationSuggestions.lastIndex) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                                }
+                            }
+                        }
+                    }
+                }
             }
             VSpace(12)
 
@@ -309,73 +482,7 @@ fun EditScreen(vm: MainViewModel, editingId: String?) {
             )
             VSpace(14)
 
-            FieldLabel("物品图片（≤10MB）")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hasCamera) {
-                    OutlinedButton(onClick = startTakePhoto) { Text("拍照") }
-                    HSpace(8)
-                }
-                OutlinedButton(onClick = { pickImage.launch("image/*") }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    HSpace(4)
-                    Text("从相册选择")
-                }
-                if (imageUri != null) {
-                    HSpace(8)
-                    TextButton(onClick = {
-                        imageBytes = null
-                        imageUri = null
-                        imageMime = null
-                        imageName = null
-                    }) { Text("取消选择") }
-                } else if (item?.imageFile?.isNotBlank() == true) {
-                    HSpace(8)
-                    Text("重新选择图片可替换原图", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            val previewModel: Any? = imageUri ?: item?.imageFile?.takeIf { it.isNotBlank() }?.let { vm.uploadUrl(it) }
-            if (previewModel != null) {
-                VSpace(8)
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    AsyncImage(
-                        model = previewModel,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().height(180.dp)
-                    )
-                }
-            }
-
-            VSpace(22)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { vm.goToItems() },
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) { Text("取消") }
-                Button(
-                    onClick = {
-                        vm.saveItem(
-                            editingId = editingId,
-                            form = ItemForm(
-                                name = name.trim(),
-                                description = description.trim(),
-                                locationId = locationId,
-                                locationName = locationText.trim(),
-                                barcode = barcode.trim(),
-                                tags = tags.trim(),
-                                quantity = quantity
-                            ),
-                            image = imageBytes,
-                            mime = imageMime,
-                            fileName = imageName,
-                            onDone = {}
-                        )
-                    },
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) { Text("保存") }
-            }
-            VSpace(28)
+            VSpace(96)
         }
     }
 
@@ -390,6 +497,46 @@ fun EditScreen(vm: MainViewModel, editingId: String?) {
                 if (loc != null) {
                     locationId = loc.id
                     locationText = vm.pathOf(loc.id).ifBlank { loc.name }
+                }
+            }
+        )
+    }
+
+    if (showImageSource) {
+        AlertDialog(
+            onDismissRequest = { showImageSource = false },
+            title = {
+                Text(
+                    if (previewModel == null) "添加物品图片" else "更换物品图片",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Text("图片不超过 10MB，拍照后会自动压缩", fontSize = 13.sp)
+            },
+            confirmButton = {
+                Column {
+                    if (hasCamera) {
+                        TextButton(
+                            onClick = { showImageSource = false; startTakePhoto() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("拍照") }
+                    }
+                    TextButton(
+                        onClick = { showImageSource = false; pickImage.launch("image/*") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("从相册选择") }
+                    if (previewModel != null) {
+                        TextButton(
+                            onClick = { showImageSource = false; clearImage() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("移除图片", color = MaterialTheme.colorScheme.error) }
+                    }
+                    TextButton(
+                        onClick = { showImageSource = false },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("取消", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
         )
@@ -469,4 +616,106 @@ private fun toggleTagIn(raw: String, tag: String): String {
     val hit = current.any { it.equals(tag, ignoreCase = true) }
     val next = if (hit) current.filterNot { it.equals(tag, ignoreCase = true) } else current + tag
     return next.joinToString("，")
+}
+
+
+private data class LocationOption(val id: String, val path: String)
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+/**
+ * 表单顶部的大块图片区：未选图时是虚线框提示「点击添加图片」，
+ * 已选（或编辑态已有原图）时整块显示预览，右上角可移除。
+ */
+@Composable
+private fun PhotoHeader(model: Any?, onPick: () -> Unit, onClear: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(190.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .drawBehind {
+                drawRoundRect(
+                    color = outline,
+                    cornerRadius = CornerRadius(16.dp.toPx()),
+                    style = Stroke(
+                        width = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 6.dp.toPx()))
+                    )
+                )
+            }
+            .clickable(onClick = onPick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (model != null) {
+            AsyncImage(
+                model = model,
+                contentDescription = "物品图片",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+            Text(
+                "点击更换图片",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+            )
+            IconButton(
+                onClick = onClear,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black.copy(alpha = 0.45f))
+            ) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "移除图片",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surface),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(com.family.inventory.R.drawable.ic_camera),
+                        contentDescription = null,
+                        modifier = Modifier.size(34.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                VSpace(12)
+                Text("点击添加图片", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                VSpace(4)
+                Text(
+                    "拍照 或 从相册选择",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }
