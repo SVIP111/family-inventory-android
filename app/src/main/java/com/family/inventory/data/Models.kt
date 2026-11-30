@@ -115,6 +115,18 @@ data class ServerVersion(
     val version: String = ""
 )
 
+/** POST /api/items/batch 的响应：items 为实际被更新的物品数量。 */
+@Serializable
+data class BatchEditResult(val ok: Boolean = false, val items: Int = 0)
+
+/** POST /api/tags 与 DELETE /api/tags/{name} 的响应：tags 为更新后的标签全集，items 为受影响物品数。 */
+@Serializable
+data class TagMutationResult(
+    val ok: Boolean = false,
+    val items: Int = 0,
+    val tags: List<String> = emptyList()
+)
+
 /** PUT /api/locations/{id}/rename 的响应：items 为被同步更新的物品数量。 */
 @Serializable
 data class LocationRenameResult(

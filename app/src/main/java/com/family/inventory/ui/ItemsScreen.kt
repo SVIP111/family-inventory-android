@@ -88,6 +88,11 @@ import com.family.inventory.data.Item
 fun ItemsScreen(vm: MainViewModel) {
     var showServerDialog by remember { mutableStateOf(false) }
     var showLocationFilter by remember { mutableStateOf(false) }
+    var showBulkLocation by remember { mutableStateOf(false) }
+    var showBulkTag by remember { mutableStateOf(false) }
+    var bulkTagMode by remember { mutableStateOf("add") }
+    var bulkTagText by remember { mutableStateOf("") }
+    var bulkTagPick by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showScan by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<Item?>(null) }
     var showBatchDelete by remember { mutableStateOf(false) }
@@ -129,6 +134,13 @@ fun ItemsScreen(vm: MainViewModel) {
                     allSelected = vm.selected.size == vm.items.size && vm.items.isNotEmpty(),
                     selectedCount = vm.selected.size,
                     onSelectAll = { vm.toggleSelectAll() },
+                    onMoveLocation = { showBulkLocation = true },
+                    onTag = {
+                        bulkTagMode = "add"
+                        bulkTagText = ""
+                        bulkTagPick = emptySet()
+                        showBulkTag = true
+                    },
                     onQr = { showSelectedQr = true },
                     onDelete = { showBatchDelete = true },
                     onExit = { vm.toggleSelectMode() }
@@ -187,52 +199,97 @@ fun ItemsScreen(vm: MainViewModel) {
                 TextButton(onClick = startScan) { Text("扫码") }
             }
 
-            // 筛选行：位置 + 标签
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                item {
-                    FilterChip(
-                        selected = vm.filterLocation != null || vm.onlyUnassigned,
-                        onClick = { showLocationFilter = true },
-                        label = {
-                            Text(
-                                when {
-                                    vm.onlyUnassigned -> MainViewModel.UNASSIGNED_LABEL
-                                    vm.filterLocation != null ->
-                                        vm.pathOf(vm.filterLocation!!.id).ifBlank { vm.filterLocation!!.name }
-                                    else -> "全部位置"
-                                },
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+            // 筛选：第一行按位置、第二行按标签；每行最前面是该维度的清除按钮
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val locActive = vm.filterLocation != null || vm.onlyUnassigned
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (locActive) {
+                        TextButton(
+                            onClick = { vm.clearLocationFilter() },
+                            contentPadding = PaddingValues(start = 10.dp, end = 2.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Text("位置", fontSize = 12.sp)
+                        }
+                    }
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(
+                            start = if (locActive) 4.dp else 12.dp,
+                            end = 12.dp,
+                            top = 4.dp,
+                            bottom = 2.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            FilterChip(
+                                selected = locActive,
+                                onClick = { showLocationFilter = true },
+                                label = {
+                                    Text(
+                                        when {
+                                            vm.onlyUnassigned -> MainViewModel.UNASSIGNED_LABEL
+                                            vm.filterLocation != null ->
+                                                vm.pathOf(vm.filterLocation!!.id).ifBlank { vm.filterLocation!!.name }
+                                            else -> "全部位置"
+                                        },
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
-                    )
-                }
-                items(vm.tags) { tag ->
-                    FilterChip(
-                        selected = vm.filterTag.equals(tag, ignoreCase = true),
-                        onClick = { vm.toggleTagFilter(tag) },
-                        label = { Text(tag, fontSize = 12.sp) }
-                    )
-                }
-                if (vm.onlyUntagged) {
-                    item {
-                        FilterChip(
-                            selected = true,
-                            onClick = { vm.applyDashboardTag(MainViewModel.NO_TAG_LABEL) },
-                            label = { Text(MainViewModel.NO_TAG_LABEL, fontSize = 12.sp) }
-                        )
                     }
                 }
-                if (vm.filterTag.isNotEmpty() || vm.filterLocation != null || vm.query.isNotEmpty() ||
-                    vm.onlyUnassigned || vm.onlyUntagged
-                ) {
-                    item {
-                        TextButton(onClick = { vm.clearFilters() }) { Text("清除筛选", fontSize = 12.sp) }
+
+                val tagActive = vm.filterTag.isNotEmpty() || vm.onlyUntagged
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (tagActive) {
+                        TextButton(
+                            onClick = { vm.clearTagFilter() },
+                            contentPadding = PaddingValues(start = 10.dp, end = 2.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Text("标签", fontSize = 12.sp)
+                        }
+                    }
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(
+                            start = if (tagActive) 4.dp else 12.dp,
+                            end = 12.dp,
+                            top = 2.dp,
+                            bottom = 6.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            FilterChip(
+                                selected = vm.tags.isEmpty(),
+                                onClick = { vm.clearTagFilter() },
+                                label = { Text("全部标签", fontSize = 12.sp) }
+                            )
+                        }
+                        items(vm.tags) { tag ->
+                            FilterChip(
+                                selected = vm.filterTag.equals(tag, ignoreCase = true),
+                                onClick = { vm.toggleTagFilter(tag) },
+                                label = { Text(tag, fontSize = 12.sp) }
+                            )
+                        }
+                        if (vm.onlyUntagged) {
+                            item {
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { vm.applyDashboardTag(MainViewModel.NO_TAG_LABEL) },
+                                    label = { Text(MainViewModel.NO_TAG_LABEL, fontSize = 12.sp) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -305,6 +362,96 @@ fun ItemsScreen(vm: MainViewModel) {
             allowClear = true,
             onDismiss = { showLocationFilter = false },
             onPick = { vm.applyLocationFilter(it) }
+        )
+    }
+
+    if (showBulkLocation) {
+        LocationPickerDialog(
+            locations = vm.locations,
+            pathOf = vm::pathOf,
+            title = "批量移到位置（${vm.selected.size} 件）",
+            allowClear = false,
+            onDismiss = { showBulkLocation = false },
+            onPick = {
+                showBulkLocation = false
+                if (it != null) vm.batchMoveLocation(it)
+            }
+        )
+    }
+
+    if (showBulkTag) {
+        val modes = listOf("add" to "添加", "remove" to "移除", "set" to "替换为")
+        AlertDialog(
+            onDismissRequest = { showBulkTag = false },
+            title = { Text("批量改标签（${vm.selected.size} 件）") },
+            text = {
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        modes.forEach { (value, label) ->
+                            FilterChip(
+                                selected = bulkTagMode == value,
+                                onClick = { bulkTagMode = value },
+                                label = { Text(label, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    if (vm.tags.isNotEmpty()) {
+                        LazyRow(
+                            modifier = Modifier.width(280.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(vm.tags) { tag ->
+                                FilterChip(
+                                    selected = tag in bulkTagPick,
+                                    onClick = {
+                                        bulkTagPick =
+                                            if (tag in bulkTagPick) bulkTagPick - tag else bulkTagPick + tag
+                                    },
+                                    label = { Text(tag, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    OutlinedTextField(
+                        value = bulkTagText,
+                        onValueChange = { bulkTagText = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                if (bulkTagMode == "set") "新标签，多个用逗号分隔；留空＝清空标签"
+                                else "新标签，多个用逗号分隔"
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        when (bulkTagMode) {
+                            "remove" -> "从所选物品上移除选中的标签。"
+                            "set" -> "把所选物品的标签替换成选中的标签；什么都不选则清空。"
+                            else -> "把选中的标签追加到所选物品上。"
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val picked = vm.tags.filter { it in bulkTagPick }
+                    val extra = bulkTagText.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
+                    val tags = picked + extra
+                    if (bulkTagMode != "set" && tags.isEmpty()) {
+                        vm.messages.post("请选择或输入标签")
+                        return@TextButton
+                    }
+                    showBulkTag = false
+                    vm.batchEditTags(bulkTagMode, tags)
+                }) { Text("应用") }
+            },
+            dismissButton = { TextButton(onClick = { showBulkTag = false }) { Text("取消") } }
         )
     }
 
@@ -787,6 +934,8 @@ private fun BulkActionBar(
     allSelected: Boolean,
     selectedCount: Int,
     onSelectAll: () -> Unit,
+    onMoveLocation: () -> Unit,
+    onTag: () -> Unit,
     onQr: () -> Unit,
     onDelete: () -> Unit,
     onExit: () -> Unit
@@ -798,6 +947,21 @@ private fun BulkActionBar(
                 Text("已选 $selectedCount 件", fontSize = 13.sp)
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onExit) { Text("退出批量") }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onMoveLocation,
+                    enabled = selectedCount > 0,
+                    modifier = Modifier.weight(1f)
+                ) { Text("移到位置") }
+                OutlinedButton(
+                    onClick = onTag,
+                    enabled = selectedCount > 0,
+                    modifier = Modifier.weight(1f)
+                ) { Text("改标签") }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

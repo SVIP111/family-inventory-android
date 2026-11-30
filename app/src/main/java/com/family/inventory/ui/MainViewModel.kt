@@ -311,6 +311,20 @@ class MainViewModel(
         reloadItems()
     }
 
+    /** 只清位置维度，保留标签与关键字。 */
+    fun clearLocationFilter() {
+        filterLocation = null
+        onlyUnassigned = false
+        reloadItems()
+    }
+
+    /** 只清标签维度，保留位置与关键字。 */
+    fun clearTagFilter() {
+        filterTag = ""
+        onlyUntagged = false
+        reloadItems()
+    }
+
     fun toggleTagFilter(tag: String) {
         filterTag = if (filterTag.equals(tag, ignoreCase = true)) "" else tag
         onlyUntagged = false
@@ -339,6 +353,54 @@ class MainViewModel(
     fun toggleSelectMode() {
         selectMode = !selectMode
         if (!selectMode) selected = emptySet()
+    }
+
+    /** 批量把所选物品移到某个位置。 */
+    fun batchMoveLocation(loc: Location) {
+        runBatchEdit(moveLocation = true, loc = loc)
+    }
+
+    /** 批量处理标签：mode = add / remove / set（set 且 tags 为空即清空标签）。 */
+    fun batchEditTags(mode: String, tagList: List<String>) {
+        runBatchEdit(tagsMode = mode, tagList = tagList)
+    }
+
+    private fun runBatchEdit(
+        moveLocation: Boolean = false,
+        loc: Location? = null,
+        tagsMode: String = "",
+        tagList: List<String> = emptyList()
+    ) {
+        val ids = selected.toList()
+        if (ids.isEmpty()) {
+            messages.post("请先选择物品")
+            return
+        }
+        viewModelScope.launch {
+            loading = true
+            try {
+                val n = api.batchEdit(
+                    ids = ids,
+                    moveLocation = moveLocation,
+                    locationId = loc?.id ?: "",
+                    locationName = loc?.name ?: "",
+                    tagsMode = tagsMode,
+                    tags = tagList
+                )
+                messages.post("已更新 $n 件物品")
+                selectMode = false
+                selected = emptySet()
+                locations = api.locations()
+                tags = api.tags()
+                items = fetchFilteredItems()
+                stats = api.stats()
+                loadSummary()
+            } catch (e: Exception) {
+                handleError(e)
+            } finally {
+                loading = false
+            }
+        }
     }
 
     fun toggleSelected(id: String) {
@@ -637,6 +699,54 @@ class MainViewModel(
     }
 
     /** PUT /api/tags/rename：跨物品改名并同名合并，成功后刷新标签、列表与汇总。 */
+    /** 重新拉取标签全集（GET /api/tags，含尚未挂物品的标签）。 */
+    fun refreshTags() {
+        viewModelScope.launch {
+            try {
+                tags = api.tags()
+            } catch (e: Exception) {
+                handleError(e)
+            }
+        }
+    }
+
+    /** 新建标签（POST /api/tags），可先建好、之后在编辑物品里点选。 */
+    fun createTag(name: String) {
+        val n = name.trim()
+        if (n.isEmpty()) {
+            messages.post("标签名称不能为空")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                tags = api.createTag(n)
+                messages.post("已新建标签：$n")
+                reloadItems()
+            } catch (e: Exception) {
+                handleError(e)
+            }
+        }
+    }
+
+    /** 删除标签（DELETE /api/tags/{name}）：服务端会从所有物品上移除该标签。 */
+    fun deleteTag(name: String) {
+        viewModelScope.launch {
+            try {
+                val affected = api.deleteTag(name)
+                if (filterTag.equals(name, ignoreCase = true)) filterTag = ""
+                tags = api.tags()
+                runCatching { api.summary() }.getOrNull()?.let { summary = it }
+                messages.post(
+                    if (affected > 0) "已删除标签「$name」，$affected 件物品已移除该标签"
+                    else "已删除标签「$name」"
+                )
+                reloadItems()
+            } catch (e: Exception) {
+                handleError(e)
+            }
+        }
+    }
+
     fun renameTag(oldName: String, newName: String) {
         val old = oldName.trim()
         val new = newName.trim()
@@ -649,7 +759,7 @@ class MainViewModel(
             try {
                 tags = api.renameTag(old, new)
                 if (filterTag.equals(old, ignoreCase = true)) filterTag = new
-                messages.post("标签「$old」已改名")
+                messages.post("标签「$old」已重命名为「$new」")
                 reloadItems()
                 loadSummary()
             } catch (e: Exception) {

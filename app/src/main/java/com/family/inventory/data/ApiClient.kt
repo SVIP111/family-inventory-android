@@ -162,6 +162,50 @@ class ApiClient(private val session: SessionStore) {
 
     suspend fun tags(): List<String> = send("/api/tags", "GET", null) { parseBody(it) }
 
+    /**
+     * POST /api/items/batch：批量修改所选物品的位置与标签（服务端 v1.0.5）。
+     * tagsMode = add / remove / set（set 且 tags 为空＝清空标签）；moveLocation=true 时按 id 或路径改写位置。
+     */
+    suspend fun batchEdit(
+        ids: List<String>,
+        moveLocation: Boolean = false,
+        locationId: String = "",
+        locationName: String = "",
+        tagsMode: String = "",
+        tags: List<String> = emptyList()
+    ): Int {
+        val tagJson = tags.joinToString(",", "[", "]") { quote(it) }
+        val payload = buildString {
+            append("{\"ids\":")
+            append(ids.joinToString(",", "[", "]") { quote(it) })
+            append(",\"moveLocation\":").append(moveLocation)
+            append(",\"locationId\":").append(quote(locationId))
+            append(",\"locationName\":").append(quote(locationName))
+            append(",\"tagsMode\":").append(quote(tagsMode))
+            append(",\"tags\":").append(tagJson)
+            append("}")
+        }
+        return send("/api/items/batch", "POST", payload.toRequestBody(jsonMedia)) { text ->
+            json.decodeFromString(BatchEditResult.serializer(), text).items
+        }
+    }
+
+    /** POST /api/tags：新建一个独立标签（可先建后用），返回更新后的标签全集。 */
+    suspend fun createTag(name: String): List<String> {
+        val payload = "{\"name\":" + quote(name) + "}"
+        return send("/api/tags", "POST", payload.toRequestBody(jsonMedia)) { text ->
+            json.decodeFromString(TagMutationResult.serializer(), text).tags
+        }
+    }
+
+    /** DELETE /api/tags/{name}：删除标签并从所有物品上移除，返回受影响物品数。 */
+    suspend fun deleteTag(name: String): Int {
+        val encoded = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+        return send("/api/tags/$encoded", "DELETE", null) { text ->
+            json.decodeFromString(TagMutationResult.serializer(), text).items
+        }
+    }
+
     /** GET /api/summary：仪表盘汇总（位置/标签分布 + 数量 Top10）。 */
     suspend fun summary(): Summary = send("/api/summary", "GET", null) { parseBody(it) }
 

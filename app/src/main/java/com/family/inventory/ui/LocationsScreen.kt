@@ -329,7 +329,7 @@ private fun LocationRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(loc.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "当前列表 ${vm.itemCountInSubtree(loc.id)} 件" + if (loc.imageFile.isNotBlank()) " · 有布局图" else "",
+                    "${vm.itemCountInSubtree(loc.id)} 件",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
