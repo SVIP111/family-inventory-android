@@ -200,76 +200,111 @@ fun ItemsScreen(vm: MainViewModel) {
             }
 
             // 筛选：第一行按位置、第二行按标签；每行最前面是该维度的清除按钮
+            // 筛选：第一行「全部位置 + 位置树第一层」，选中后逐层展开下一行；第二行标签；
+            // 每行末尾是该维度的红色「× 清除」。
             Column(modifier = Modifier.fillMaxWidth()) {
                 val locActive = vm.filterLocation != null || vm.onlyUnassigned
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (locActive) {
-                        TextButton(
-                            onClick = { vm.clearLocationFilter() },
-                            contentPadding = PaddingValues(start = 10.dp, end = 2.dp)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Text("位置", fontSize = 12.sp)
-                        }
+                val locChain = remember(vm.filterLocation, vm.locations) {
+                    val ids = mutableListOf<String>()
+                    var cur = vm.filterLocation
+                    while (cur != null) {
+                        ids.add(0, cur.id)
+                        val pid = cur.parentId
+                        cur = if (pid.isBlank()) null else vm.locations.firstOrNull { it.id == pid }
                     }
+                    ids
+                }
+                val topLevel = remember(vm.locations) {
+                    vm.locations.filter { it.parentId.isBlank() }.sortedBy { it.name }
+                }
+                val childRows = remember(locChain, vm.locations) {
+                    locChain.map { pid -> vm.locations.filter { it.parentId == pid }.sortedBy { it.name } }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     LazyRow(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(
-                            start = if (locActive) 4.dp else 12.dp,
-                            end = 12.dp,
-                            top = 4.dp,
-                            bottom = 2.dp
-                        ),
+                        contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         item {
                             FilterChip(
-                                selected = locActive,
-                                onClick = { showLocationFilter = true },
-                                label = {
+                                selected = !locActive,
+                                onClick = { vm.clearLocationFilter() },
+                                label = { Text("全部位置", fontSize = 12.sp) }
+                            )
+                        }
+                        if (vm.onlyUnassigned) {
+                            item {
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { vm.applyDashboardLocation(MainViewModel.UNASSIGNED_LABEL) },
+                                    label = { Text(MainViewModel.UNASSIGNED_LABEL, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+                        items(topLevel) { loc ->
+                            FilterChip(
+                                selected = vm.filterLocation?.id == loc.id || loc.id in locChain,
+                                onClick = {
+                                    if (vm.filterLocation?.id == loc.id) vm.clearLocationFilter()
+                                    else vm.applyLocationFilter(loc)
+                                },
+                                label = { Text(loc.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
+                    if (locActive) RedClear("清除") { vm.clearLocationFilter() }
+                }
+
+                // 选中第一层后自动在下一行列出该位置的子位置，继续可向下钻取
+                childRows.forEachIndexed { index, options ->
+                    if (options.isNotEmpty()) {
+                        val parentId = locChain[index]
+                        val selectedChildId = locChain.getOrNull(index + 1)
+                        val parentName = vm.locations.firstOrNull { it.id == parentId }?.name.orEmpty()
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            LazyRow(
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(start = 12.dp, end = 4.dp, bottom = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                item {
                                     Text(
-                                        when {
-                                            vm.onlyUnassigned -> MainViewModel.UNASSIGNED_LABEL
-                                            vm.filterLocation != null ->
-                                                vm.pathOf(vm.filterLocation!!.id).ifBlank { vm.filterLocation!!.name }
-                                            else -> "全部位置"
-                                        },
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        "↳ $parentName",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                            )
+                                items(options) { loc ->
+                                    FilterChip(
+                                        selected = selectedChildId == loc.id,
+                                        onClick = {
+                                            if (selectedChildId == loc.id) vm.applyLocationFilter(
+                                                vm.locations.firstOrNull { it.id == parentId }
+                                            ) else vm.applyLocationFilter(loc)
+                                        },
+                                        label = { Text(loc.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
                 val tagActive = vm.filterTag.isNotEmpty() || vm.onlyUntagged
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (tagActive) {
-                        TextButton(
-                            onClick = { vm.clearTagFilter() },
-                            contentPadding = PaddingValues(start = 10.dp, end = 2.dp)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Text("标签", fontSize = 12.sp)
-                        }
-                    }
                     LazyRow(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(
-                            start = if (tagActive) 4.dp else 12.dp,
-                            end = 12.dp,
-                            top = 2.dp,
-                            bottom = 6.dp
-                        ),
+                        contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         item {
                             FilterChip(
-                                selected = vm.tags.isEmpty(),
+                                selected = !tagActive,
                                 onClick = { vm.clearTagFilter() },
                                 label = { Text("全部标签", fontSize = 12.sp) }
                             )
@@ -291,6 +326,7 @@ fun ItemsScreen(vm: MainViewModel) {
                             }
                         }
                     }
+                    if (tagActive) RedClear("清除") { vm.clearTagFilter() }
                 }
             }
 
@@ -925,6 +961,31 @@ private fun BottomNavItem(
             )
         }
         Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** 红色「× 清除」按钮：清掉当前这一维度的筛选。 */
+@Composable
+private fun RedClear(label: String, onClick: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.error,
+        shape = RoundedCornerShape(50),
+        modifier = Modifier
+            .padding(start = 4.dp, end = 12.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

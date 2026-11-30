@@ -23,12 +23,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -301,12 +304,13 @@ private fun LocationRow(
     onDelete: () -> Unit
 ) {
     val loc = row.loc
+    var menuOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { if (hasChildren) onToggle() }
-                .padding(start = (8 + row.depth * 16).dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = (8 + row.depth * 16).dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (hasChildren) {
@@ -326,36 +330,66 @@ private fun LocationRow(
                 placeholder = "📍"
             )
             HSpace(10)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(loc.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${vm.itemCountInSubtree(loc.id)} 件",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            TextButton(onClick = onRename) { Text("改名", fontSize = 12.sp) }
+            Text(
+                loc.name,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            // 数量突出显示
+            Text(
+                "${vm.itemCountInSubtree(loc.id)}",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                " 件",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 4.dp)
+            )
             IconButton(onClick = onAddChild) {
-                Icon(Icons.Default.Add, contentDescription = "添加子位置", modifier = Modifier.size(18.dp))
-            }
-            TextButton(onClick = if (loc.imageFile.isNotBlank()) onViewImage else onUploadImage) {
-                Text(if (loc.imageFile.isNotBlank()) "查看图" else "上传图", fontSize = 12.sp)
-            }
-            TextButton(onClick = onQr) { Text("二维码", fontSize = 12.sp) }
-            IconButton(onClick = onDelete) {
                 Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "删除位置",
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(18.dp)
+                    Icons.Default.Add,
+                    contentDescription = "添加子位置",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-        }
-        // 上传过布局图时，顺手提供替换入口
-        if (loc.imageFile.isNotBlank()) {
-            Row(modifier = Modifier.fillMaxWidth().padding(start = (44 + row.depth * 16).dp, bottom = 4.dp)) {
-                TextButton(onClick = onUploadImage, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                    Text("替换布局图", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "更多操作",
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("重命名") },
+                        onClick = { menuOpen = false; onRename() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (loc.imageFile.isNotBlank()) "查看布局图" else "上传布局图") },
+                        onClick = { menuOpen = false; if (loc.imageFile.isNotBlank()) onViewImage() else onUploadImage() }
+                    )
+                    if (loc.imageFile.isNotBlank()) {
+                        DropdownMenuItem(
+                            text = { Text("替换布局图") },
+                            onClick = { menuOpen = false; onUploadImage() }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("位置二维码") },
+                        onClick = { menuOpen = false; onQr() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("删除位置", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menuOpen = false; onDelete() }
+                    )
                 }
             }
         }
