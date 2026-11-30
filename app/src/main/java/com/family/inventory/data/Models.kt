@@ -9,6 +9,7 @@ data class Location(
     val parentId: String = "",
     val name: String = "",
     val imageFile: String = "",
+    val thumbFile: String = "",
     val createdAt: String = ""
 )
 
@@ -24,6 +25,7 @@ data class Item(
     val barcode: String = "",
     val tags: List<String> = emptyList(),
     val imageFile: String = "",
+    val thumbFile: String = "",
     val createdAt: String = "",
     val updatedAt: String = ""
 )
@@ -111,4 +113,12 @@ data class TagRenameResult(
 @Serializable
 data class ServerVersion(
     val version: String = ""
+)
+
+/** PUT /api/locations/{id}/rename 的响应：items 为被同步更新的物品数量。 */
+@Serializable
+data class LocationRenameResult(
+    val ok: Boolean = false,
+    val items: Int = 0,
+    val location: Location? = null
 )

@@ -445,6 +445,31 @@ class MainViewModel(
         }
     }
 
+    /** 位置改名：服务端同时刷新已存该位置（含子树）物品的显示名与检索路径。 */
+    fun renameLocation(loc: Location, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) {
+            messages.post("位置名称不能为空")
+            return
+        }
+        if (trimmed == loc.name) return
+        viewModelScope.launch {
+            try {
+                val affected = api.renameLocation(loc.id, trimmed)
+                locations = api.locations()
+                stats = api.stats()
+                runCatching { api.summary() }.getOrNull()?.let { summary = it }
+                messages.post(
+                    if (affected > 0) "已改名为「$trimmed」，同步更新 $affected 件物品"
+                    else "已改名为「$trimmed」"
+                )
+                reloadItems()
+            } catch (e: Exception) {
+                handleError(e)
+            }
+        }
+    }
+
     fun deleteLocation(loc: Location) {
         viewModelScope.launch {
             try {
@@ -789,6 +814,9 @@ class MainViewModel(
     fun itemQrText(id: String): String = api.itemQrText(id)
 
     fun uploadUrl(file: String): String = api.uploadUrl(file)
+
+    /** 缩略图 URL（服务端 480px JPEG），列表与位置树优先使用。 */
+    fun thumbUrl(file: String): String = api.thumbUrl(file)
 
     fun baseUrl(): String = api.base
 

@@ -527,7 +527,8 @@ private fun ItemCard(
             Column {
                 Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.25f)) {
                     ThumbImage(
-                        url = item.imageFile.takeIf { it.isNotBlank() }?.let { vm.uploadUrl(it) },
+                        url = item.thumbFile.takeIf { it.isNotBlank() }?.let { vm.thumbUrl(it) }
+                            ?: item.imageFile.takeIf { it.isNotBlank() }?.let { vm.uploadUrl(it) },
                         modifier = Modifier.fillMaxSize()
                     )
                     Surface(

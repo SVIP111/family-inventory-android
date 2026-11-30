@@ -74,6 +74,8 @@ fun LocationScreen(vm: MainViewModel) {
     var addingChildOf by remember { mutableStateOf<Location?>(null) }
     var childName by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<Location?>(null) }
+    var renaming by remember { mutableStateOf<Location?>(null) }
+    var renameName by remember { mutableStateOf("") }
     var viewingImage by remember { mutableStateOf<Location?>(null) }
     var uploadTarget by remember { mutableStateOf<Location?>(null) }
 
@@ -166,6 +168,7 @@ fun LocationScreen(vm: MainViewModel) {
                             row = row,
                             hasChildren = vm.childrenOf(row.loc.id).isNotEmpty(),
                             onToggle = { vm.toggleExpanded(row.loc.id) },
+                            onRename = { renaming = row.loc; renameName = row.loc.name },
                             onAddChild = { addingChildOf = row.loc; childName = "" },
                             onUploadImage = {
                                 uploadTarget = row.loc
@@ -202,6 +205,40 @@ fun LocationScreen(vm: MainViewModel) {
                 }, enabled = childName.isNotBlank()) { Text("添加") }
             },
             dismissButton = { TextButton(onClick = { addingChildOf = null }) { Text("取消") } }
+        )
+    }
+
+    renaming?.let { loc ->
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("修改位置名称") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = renameName,
+                        onValueChange = { renameName = it },
+                        singleLine = true,
+                        placeholder = { Text("如：主卧衣柜") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "已存放在该位置的物品（含子位置）会同步使用新名称，筛选与搜索也会即时生效。",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.renameLocation(loc, renameName)
+                        renaming = null
+                    },
+                    enabled = renameName.isNotBlank() && renameName.trim() != loc.name
+                ) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("取消") } }
         )
     }
 
@@ -256,6 +293,7 @@ private fun LocationRow(
     row: LocRow,
     hasChildren: Boolean,
     onToggle: () -> Unit,
+    onRename: () -> Unit,
     onAddChild: () -> Unit,
     onUploadImage: () -> Unit,
     onViewImage: () -> Unit,
@@ -282,7 +320,8 @@ private fun LocationRow(
                 Spacer(Modifier.width(20.dp))
             }
             ThumbImage(
-                url = loc.imageFile.takeIf { it.isNotBlank() }?.let { vm.uploadUrl(it) },
+                url = loc.thumbFile.takeIf { it.isNotBlank() }?.let { vm.thumbUrl(it) }
+                    ?: loc.imageFile.takeIf { it.isNotBlank() }?.let { vm.uploadUrl(it) },
                 modifier = Modifier.size(38.dp),
                 placeholder = "📍"
             )
@@ -295,6 +334,7 @@ private fun LocationRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            TextButton(onClick = onRename) { Text("改名", fontSize = 12.sp) }
             IconButton(onClick = onAddChild) {
                 Icon(Icons.Default.Add, contentDescription = "添加子位置", modifier = Modifier.size(18.dp))
             }

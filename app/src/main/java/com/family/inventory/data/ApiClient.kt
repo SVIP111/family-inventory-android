@@ -54,6 +54,9 @@ class ApiClient(private val session: SessionStore) {
 
     fun uploadUrl(file: String): String = absolute("/uploads/" + file)
 
+    /** 服务端生成的小尺寸缩略图（最长边 480px JPEG），列表优先用它省流量。 */
+    fun thumbUrl(file: String): String = absolute("/uploads/thumbs/" + file)
+
     // ---------- 内部请求封装 ----------
 
     private fun newRequest(path: String, method: String = "GET", body: okhttp3.RequestBody? = null): Request {
@@ -135,6 +138,14 @@ class ApiClient(private val session: SessionStore) {
             append(",\"parentId\":").append(quote(parentId)).append('}')
         }
         return send("/api/locations", "POST", payload.toRequestBody(jsonMedia)) { parseBody(it) }
+    }
+
+    /** PUT /api/locations/{id}/rename：位置改名，服务端会同步更新该位置下物品的显示名与检索路径。 */
+    suspend fun renameLocation(id: String, name: String): Int {
+        val payload = "{\"name\":" + quote(name) + "}"
+        return send("/api/locations/$id/rename", "PUT", payload.toRequestBody(jsonMedia)) { text ->
+            json.decodeFromString(LocationRenameResult.serializer(), text).items
+        }
     }
 
     suspend fun deleteLocation(id: String) {
